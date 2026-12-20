@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Popravka slika</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%232f42f5%22/%3E%3Cpath d=%22M6 23l6-8 5 6 3-4 6 6z%22 fill=%22%23fff%22/%3E%3Ccircle cx=%2222%22 cy=%2210%22 r=%223%22 fill=%22%23fff%22/%3E%3C/svg%3E">
-<meta name="claude:search" content="Alat za popravku slika u pregledaču: restauracija starih fotografija (izbledele boje, prašina, ogrebotine), poboljšanje kvaliteta (svetlina, kontrast, boje po kanalima, šum, oštrina, uvećanje 2x), isecanje, okretanje i ispravljanje nakrivljenih fotki i spasavanje oštećenih JPEG i PNG fajlova. Korisnik ubaci sliku, prstom označi ogrebotine i preuzme popravljenu sliku. Sve se radi lokalno, slično jednostavnom foto-editoru za restauraciju.">
+<meta name="claude:search" content="Alat za popravku slika u pregledaču: restauracija starih fotografija (izbledele boje, prašina, ogrebotine), poboljšanje kvaliteta (svetlina, kontrast, boje po kanalima, šum, oštrina, uvećanje 2x), isecanje, okretanje i ispravljanje nakrivljenih fotki i spasavanje oštećenih JPEG i PNG fajlova. Korisnik ubaci jednu ili više slika, prstom označi ogrebotine i preuzme popravljenu sliku. Sve se radi lokalno, slično jednostavnom foto-editoru za restauraciju.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -52,12 +52,20 @@ body[data-tab=rest] #mk,body[data-tab=geo] #mk{pointer-events:auto;touch-action:
 #note{margin-top:10px;background:var(--ac2);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #note[hidden]{display:none}
 #note span{flex:1;min-width:200px}
+#strip{margin-top:12px;display:grid;gap:10px}#strip[hidden]{display:none}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 6px}
+.th{position:relative;flex:none;width:72px;height:72px;border-radius:10px;border:2px solid var(--line);overflow:hidden;background:#1c1e25}
+.th.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
+.tb{width:100%;height:100%;padding:0;border:0;border-radius:0;min-height:0;background:none}.tb img{width:100%;height:100%;object-fit:cover;display:block}
+.tx{position:absolute;top:2px;right:2px;width:24px;height:24px;min-height:0;padding:0;border-radius:50%;font-size:16px;line-height:1;background:rgba(15,17,23,.75);color:#fff;border:0}
+.th.add{display:grid;place-items:center;font-size:30px;color:var(--mut);cursor:pointer;background:var(--pan);border-style:dashed}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px;flex:1}.chk input{width:22px;height:22px;accent-color:var(--ac)}
 .tag{font-size:13px;color:var(--mut)}
 </style>
 <main>
 <section>
  <div class="bar">
-  <label class="btn p">Otvori sliku<input id="file" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.cr2,.nef,.arw,.dng" hidden></label>
+  <label class="btn p">Otvori slike<input id="file" type="file" multiple accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.cr2,.nef,.arw,.dng" hidden></label>
   <button id="undo" disabled>Poništi</button>
   <button id="cmp" disabled>Drži: original</button>
   <span class="sp"></span>
@@ -71,6 +79,10 @@ body[data-tab=rest] #mk,body[data-tab=geo] #mk{pointer-events:auto;touch-action:
  </div>
  <div class="meta"><span id="st">Učitan je primer stare fotke — probaj alate ili otvori svoju sliku.</span><span id="dim"></span></div>
  <div id="note" hidden><span id="noteT"></span><button id="crop">Odseci</button></div>
+ <div id="strip" hidden>
+  <div id="thumbs" class="thumbs"></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="all"> Primeni alate na sve slike (<span id="cnt">0</span>)</label><button id="saveAll" disabled>Sačuvaj sve (ZIP)</button></div>
+ </div>
 </section>
 
 <style>
@@ -193,14 +205,15 @@ function upd(){
  $('note').hidden=!flat;if(flat)$('noteT').textContent='Na dnu slike je '+flat+' px praznog/sivog dela (oštećen kraj fajla).';
 }
 function clearMask(){mx.clearRect(0,0,mk.width,mk.height);marked=false;crop=null}
-function load(id,n){
- cur=id;hist=[];oc.width=id.width;oc.height=id.height;ox.putImageData(id,0,0);if(n)name=n;
+function load(id,n,orig){
+ const o=orig||id;cur=id;hist=[];oc.width=o.width;oc.height=o.height;ox.putImageData(o,0,0);if(n)name=n;
  $('empty').hidden=true;$('wrap').hidden=false;show(id);clearMask();resetSl(false);upd();
 }
-function commit(id,t){hist.push(cur);if(hist.length>10)hist.shift();cur=id;show(id);clearMask();msg(t);upd()}
-async function run(t,fn){
+function commit(id,t){hist.push(cur);if(hist.length>10)hist.shift();cur=id;show(id);clearMask();msg(t);upd();touch()}
+async function run(t,fn,one){
  if(!cur)return;if(pvKind)applyAdj();busy(true,t+'…');await tick();
- try{const r=fn(cur);if(r)commit(r,t+' — gotovo.')}catch(e){msg('Nije uspelo: '+e.message)}
+ let ok=false;try{const r=fn(cur);if(r){commit(r,t+' — gotovo.');ok=true}}catch(e){msg('Nije uspelo: '+e.message)}
+ if(!one&&$('all').checked&&imgs.length>1)await applyAll(t,fn,ok);
  busy(false);
 }
 function toData(src,w,h){
@@ -214,12 +227,75 @@ function decodeBlob(blob){return new Promise(res=>{
  im.onload=()=>done(im.naturalWidth?{im,u,w:im.naturalWidth,h:im.naturalHeight}:null);im.onerror=()=>done(null);im.src=u;
 })}
 
-async function openFile(f){
- if(!f)return;busy(true,'Otvaram…');const r=await decodeBlob(f);busy(false);
- const n=f.name.replace(/\.[^.]+$/,'')||'slika';
- if(r){const {id,scaled}=toData(r.im,r.w,r.h);URL.revokeObjectURL(r.u);load(id,n);
-  msg('Otvoreno: '+f.name+(scaled?' (smanjeno na '+id.width+' px radi brzine)':''));}
- else{name=n;switchTab('fix');msg('Slika ne može normalno da se otvori — pokrećem popravku fajla.');repair(f)}
+/* ---------- više slika ---------- */
+let imgs=[],active=-1,dirty=false,thT=0;
+const baseName=f=>(f.name||'slika').replace(/\.[^.]+$/,'')||'slika';
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function idToBlob(id,type,q){return new Promise(res=>{const c=document.createElement('canvas');c.width=id.width;c.height=id.height;c.getContext('2d').putImageData(id,0,0);c.toBlob(b=>{free(c);res(b)},type,q)})}
+async function thumbOf(id){const k=160/Math.max(id.width,id.height),w=Math.max(1,Math.round(id.width*k)),h=Math.max(1,Math.round(id.height*k)),src=document.createElement('canvas');
+ src.width=id.width;src.height=id.height;src.getContext('2d').putImageData(id,0,0);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(src,0,0,w,h);free(src);
+ const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.8));free(c);return URL.createObjectURL(b)}
+async function blobToId(b){const r=await decodeBlob(b);if(!r)return null;const{id,scaled}=toData(r.im,r.w,r.h);URL.revokeObjectURL(r.u);return{id,scaled}}
+function setThumb(e,u){if(e.thumb)URL.revokeObjectURL(e.thumb);e.thumb=u}
+function touch(){if(active<0)return;dirty=true;clearTimeout(thT);const e=imgs[active],id=cur;thT=setTimeout(async()=>{if(imgs[active]===e&&cur===id){setThumb(e,await thumbOf(id));renderStrip()}},400)}
+async function stash(){if(active<0||!dirty)return;if(pvKind)applyAdj();const e=imgs[active];e.cur=await idToBlob(cur,'image/png');setThumb(e,await thumbOf(cur));dirty=false}
+async function activate(i){
+ if(i===active)return;busy(true,'Otvaram sliku…');await tick();await stash();
+ const e=imgs[i],o=await blobToId(e.file),c=e.cur?await blobToId(e.cur):o;busy(false);
+ if(!o||!c){msg('Ova slika ne može da se otvori.');return}
+ active=i;dirty=false;load(c.id,e.name,o.id);renderStrip();msg('Slika '+(i+1)+' od '+imgs.length+': '+e.name+(o.scaled?' (smanjena radi brzine)':''));
+}
+async function addEntry(file,n){const r=await blobToId(file);if(!r)return null;const e={name:n,file,cur:null,thumb:await thumbOf(r.id)};imgs.push(e);return e}
+async function openFiles(list){
+ const fs=[...(list||[])].filter(Boolean);if(!fs.length)return;
+ if(fs.length===1){
+  busy(true,'Otvaram…');const e=await addEntry(fs[0],baseName(fs[0]));busy(false);
+  if(!e){name=baseName(fs[0]);switchTab('fix');msg('Slika ne može normalno da se otvori — pokrećem popravku fajla.');repair(fs[0]);return}
+  await activate(imgs.length-1);return;
+ }
+ const first=imgs.length;let bad=0;
+ for(let k=0;k<fs.length;k++){busy(true,'Učitavam '+(k+1)+'/'+fs.length+'…');await tick();if(!await addEntry(fs[k],baseName(fs[k])))bad++}
+ busy(false);
+ if(imgs.length>first)await activate(first);else renderStrip();
+ if(bad)msg('Dodato slika: '+(fs.length-bad)+'. Ne otvara se: '+bad+' — probaj ih u kartici Pokvaren fajl.');
+ else if(fs.length>1)msg('Dodato slika: '+fs.length+'. Dodirni sličicu da pređeš na drugu.');
+}
+async function removeEntry(i){
+ const e=imgs[i];setThumb(e,null);imgs.splice(i,1);
+ if(i===active){active=-1;dirty=false;if(imgs.length)await activate(Math.min(i,imgs.length-1));else{load(sample(),'primer');msg('Sve slike su uklonjene.')}}
+ else if(i<active)active--;
+ renderStrip();
+}
+async function applyAll(t,fn,okCur){
+ await stash();let done=okCur?1:0,skip=0,n=imgs.length;
+ for(let i=0;i<n;i++){if(i===active)continue;busy(true,t+': slika '+(i+1)+'/'+n+'…');await tick();
+  const e=imgs[i],r=await blobToId(e.cur||e.file);if(!r){skip++;continue}
+  try{const o=fn(r.id);if(!o){skip++;continue}e.cur=await idToBlob(o,'image/png');setThumb(e,await thumbOf(o));done++}catch(err){skip++}}
+ renderStrip();msg(t+' — urađeno na '+done+' od '+n+' slika'+(skip?' (preskočeno '+skip+')':'')+'.');
+}
+function renderStrip(){
+ $('strip').hidden=!imgs.length;
+ $('thumbs').innerHTML=imgs.map((e,i)=>`<div class="th${i===active?' on':''}"><button class="tb" data-i="${i}" aria-label="Slika ${i+1}: ${esc(e.name)}"><img src="${e.thumb||''}" alt=""></button><button class="tx" data-x="${i}" aria-label="Ukloni sliku ${i+1}">×</button></div>`).join('')+'<label class="th add" aria-label="Dodaj slike">+<input id="file3" type="file" accept="image/*" multiple hidden></label>';
+ $('cnt').textContent=imgs.length+(imgs.length===1?' slika':imgs.length<5?' slike':' slika');
+ $('file3').onchange=ev=>{openFiles(ev.target.files);ev.target.value=''};
+ $('saveAll').disabled=imgs.length<2;
+}
+async function saveAll(){
+ if(!imgs.length)return;if(pvKind)applyAdj();const png=$('fmt').value==='png',type=png?'image/png':'image/jpeg',ext=png?'png':'jpg',files=[],used={};
+ for(let i=0;i<imgs.length;i++){busy(true,'Pripremam '+(i+1)+'/'+imgs.length+'…');await tick();
+  const e=imgs[i];let id;if(i===active)id=cur;else{const r=await blobToId(e.cur||e.file);if(!r)continue;id=r.id}
+  const b=await idToBlob(id,type,.93);let nm=e.name+'-popravljeno';if(used[nm])nm+='-'+(++used[nm]);else used[nm]=1;
+  files.push({name:nm+'.'+ext,data:new Uint8Array(await b.arrayBuffer())})}
+ busy(false);saveBlob(zip(files),'popravljene-slike.zip');
+}
+function zip(files){
+ const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+ for(const f of files){const nm=enc.encode(f.name),c=crc(f.data),L=f.data.length,h=new Uint8Array(30+nm.length),v=new DataView(h.buffer);
+  v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(12,0x21,true);v.setUint32(14,c,true);v.setUint32(18,L,true);v.setUint32(22,L,true);v.setUint16(26,nm.length,true);h.set(nm,30);parts.push(h,f.data);
+  const e=new Uint8Array(46+nm.length),w=new DataView(e.buffer);w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint16(14,0x21,true);w.setUint32(16,c,true);w.setUint32(20,L,true);w.setUint32(24,L,true);w.setUint16(28,nm.length,true);w.setUint32(42,off,true);e.set(nm,46);cd.push(e);
+  off+=h.length+L}
+ const n=cd.reduce((a,b)=>a+b.length,0),end=new Uint8Array(22),z=new DataView(end.buffer);z.setUint32(0,0x06054b50,true);z.setUint16(8,files.length,true);z.setUint16(10,files.length,true);z.setUint32(12,n,true);z.setUint32(16,off,true);
+ return new Blob([...parts,...cd,end],{type:'application/zip'});
 }
 
 /* ---------- obrada ---------- */
@@ -395,7 +471,7 @@ async function repair(f){
 }
 $('res').addEventListener('click',e=>{
  const o=e.target.closest('[data-o]'),s=e.target.closest('[data-s]');
- if(o){const c=cands[+o.dataset.o];load(c.id);switchTab('rest');msg('Spasena slika je otvorena — sada je možeš i doterati.')}
+ if(o){const c=cands[+o.dataset.o];(async()=>{await stash();imgs.push({name,file:c.blob,cur:null,thumb:await thumbOf(c.id)});active=imgs.length-1;dirty=false;load(c.id,name);renderStrip();switchTab('rest');msg('Spasena slika je otvorena i dodata u listu — sada je možeš i doterati.')})()}
  if(s){const c=cands[+s.dataset.s];saveBlob(c.blob,name+'-spaseno.'+(c.ext==='png'?'png':'jpg'))}
 });
 
@@ -431,7 +507,9 @@ const angTxt=()=>{$('o-ang').textContent=(+$('ang').value).toFixed(1).replace('.
 $('ang').addEventListener('input',()=>{angTxt();pvInput('ang')});
 document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const a=$('ang');a.value=Math.max(-15,Math.min(15,+a.value+ +b.dataset.n));angTxt();pvInput('ang')});
 ['sens','bs','nz','sp'].forEach(k=>$(k).addEventListener('input',()=>{$('o-'+k).textContent=$(k).value}));
-$('apply').onclick=applyAdj;$('angOk').onclick=applyAdj;$('rs').onclick=()=>resetSl(true);$('angRs').onclick=()=>resetSl(true);
+const allOn=()=>$('all').checked&&imgs.length>1;
+$('apply').onclick=async()=>{const v=vals();applyAdj();if(allOn()){busy(true);await applyAll('Podešavanje',id=>adjust(id,v),true);busy(false)}};
+$('angOk').onclick=async()=>{const a=+$('ang').value;applyAdj();if(allOn()){busy(true);await applyAll('Ispravljanje',id=>straighten(id,a),true);busy(false)}};$('rs').onclick=()=>resetSl(true);$('angRs').onclick=()=>resetSl(true);
 
 /* ---------- akcije ---------- */
 const A={
@@ -479,14 +557,14 @@ mk.addEventListener('pointermove',e=>{
 ['pointerup','pointercancel'].forEach(t=>mk.addEventListener(t,()=>{if(drawing==='brush'){marked=true;$('heal').disabled=false}drawing=false}));
 $('ar').onchange=()=>{const v=$('ar').value;ratio=v==='o'?'o':+v;crop=null;drawCrop()};
 $('cropOk').onclick=()=>{if(!crop){msg('Prvo prevuci prstom preko slike da označiš deo koji ostaje.');return}
- const r=normCrop();if(r.w<8||r.h<8){msg('Označeni deo je premali.');return}run('Isecam',id=>cropRect(id,r))};
+ const r=normCrop();if(r.w<8||r.h<8){msg('Označeni deo je premali.');return}run('Isecam',id=>cropRect(id,r),true)};
 $('cropRs').onclick=()=>{crop=null;drawCrop()};
 $('clr').onclick=()=>{clearMask();$('heal').disabled=true};
 $('heal').onclick=()=>run('Popravljam ogrebotine',id=>{
  const a=mx.getImageData(0,0,mk.width,mk.height).data,m=new Uint8Array(id.width*id.height);let n=0;
  for(let i=0;i<m.length;i++)if(a[i*4+3]>20){m[i]=1;n++}
  if(!n)throw new Error('ništa nije označeno.');return inpaint(id,m);
-});
+},true);
 
 /* ---------- kartice i fajlovi ---------- */
 function switchTab(t){if(t!==tab&&cur){if(pvKind==='ang')applyAdj();clearMask()}tab=t;document.body.dataset.tab=t;
@@ -494,11 +572,13 @@ function switchTab(t){if(t!==tab&&cur){if(pvKind==='ang')applyAdj();clearMask()}
  ['rest','qual','geo','fix'].forEach(k=>$('p-'+k).hidden=k!==t)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.t));
 switchTab('rest');
-$('file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
+$('file').onchange=e=>{openFiles(e.target.files);e.target.value=''};
 $('file2').onchange=e=>{const f=e.target.files[0];if(f){name=f.name.replace(/\.[^.]+$/,'')||'slika';repair(f)}e.target.value=''};
 const st=$('stage');
 st.addEventListener('dragover',e=>e.preventDefault());
-st.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});
+st.addEventListener('drop',e=>{e.preventDefault();openFiles(e.dataTransfer.files)});
+$('thumbs').addEventListener('click',e=>{const b=e.target.closest('[data-i]'),x=e.target.closest('[data-x]');if(x)removeEntry(+x.dataset.x);else if(b)activate(+b.dataset.i)});
+$('saveAll').onclick=saveAll;
 
 /* ---------- primer stare fotke ---------- */
 function sample(){
