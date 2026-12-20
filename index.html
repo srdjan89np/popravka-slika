@@ -168,7 +168,7 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
 const $=i=>document.getElementById(i);
 const cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true}),mk=$('mk'),mx=mk.getContext('2d',{willReadFrequently:true});
 const oc=document.createElement('canvas'),ox=oc.getContext('2d');
-const MAX=4000;
+const MAX=4000,MAXPX=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?12e6:16e6;
 let cur=null,shown=null,hist=[],name='slika',tab='rest',pvKind=null,marked=false,flat=0,dl=null,cands=[],crop=null,ratio=0;
 try{window.claude?.use?.('downloads')?.then(n=>{dl=n}).catch(()=>{})}catch(e){}
 
@@ -200,7 +200,7 @@ async function run(t,fn){
  busy(false);
 }
 function toData(src,w,h){
- const s=Math.min(1,MAX/Math.max(w,h)),W=Math.round(w*s),H=Math.round(h*s),c=document.createElement('canvas');
+ const s=Math.min(1,MAX/Math.max(w,h),Math.sqrt(MAXPX/(w*h))),W=Math.round(w*s),H=Math.round(h*s),c=document.createElement('canvas');
  c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(src,0,0,W,H);return{id:x.getImageData(0,0,W,H),scaled:s<1};
 }
 function decodeBlob(blob){return new Promise(res=>{
@@ -228,6 +228,10 @@ function levels(id,clip,per){
  for(let p=0;p<d.length;p+=4)for(let c=0;c<3;c++)if(Ls[c])o[p+c]=Ls[c][d[p+c]];
  return new ImageData(o,w,h);
 }
+function mean(id){const d=id.data;let s=0;for(let p=0;p<d.length;p+=4)s+=77*d[p]+150*d[p+1]+29*d[p+2];return s/256/(d.length/4)}
+function matchMean(id,target){const m=mean(id);if(m<1||m>254)return id;let g=Math.log(target/255)/Math.log(m/255);g=Math.max(.5,Math.min(2,g));
+ const L=new Uint8ClampedArray(256);for(let v=0;v<256;v++)L[v]=255*Math.pow(v/255,g);const d=id.data,o=new Uint8ClampedArray(d);
+ for(let p=0;p<d.length;p+=4){o[p]=L[d[p]];o[p+1]=L[d[p+1]];o[p+2]=L[d[p+2]]}return new ImageData(o,id.width,id.height)}
 function wb(id){
  const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d);let r=0,g=0,b=0;
  for(let p=0;p<d.length;p+=4){r+=d[p];g+=d[p+1];b+=d[p+2]}
@@ -236,10 +240,10 @@ function wb(id){
  return new ImageData(o,w,h);
 }
 function adjust(id,v){
- const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d.length),c=v.c*2.55,cf=259*(c+255)/(255*(259-c)),g=1/(1+v.sh/100*1.2),s=1+v.s/100,t=v.t*.5;
- const lut=new Float32Array(256);for(let i=0;i<256;i++){const x=255*Math.pow(i/255,g);lut[i]=cf*(x+v.b*1.5-128)+128}
+ const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d.length),c=(v.c||0)*2.55,cf=259*(c+255)/(255*(259-c)),g=1/(1+(v.sh||0)/100*1.2),s=1+(v.s||0)/100,t=(v.t||0)*.5,cr=(v.cr||0)*1.2,cg=(v.cg||0)*1.2,cb=(v.cb||0)*1.2;
+ const lut=new Float32Array(256);for(let i=0;i<256;i++){const x=255*Math.pow(i/255,g);lut[i]=cf*(x+(v.b||0)*1.5-128)+128}
  for(let p=0;p<d.length;p+=4){const r=lut[d[p]],gg=lut[d[p+1]],b=lut[d[p+2]],l=.299*r+.587*gg+.114*b;
-  o[p]=l+(r-l)*s+t+v.cr*1.2;o[p+1]=l+(gg-l)*s+v.cg*1.2;o[p+2]=l+(b-l)*s-t+v.cb*1.2;o[p+3]=d[p+3]}
+  o[p]=l+(r-l)*s+t+cr;o[p+1]=l+(gg-l)*s+cg;o[p+2]=l+(b-l)*s-t+cb;o[p+3]=d[p+3]}
  return new ImageData(o,w,h);
 }
 function blurPass(a,b,w,h,r,hz){
@@ -267,7 +271,7 @@ function denoise(id,k){
  return new ImageData(o,w,h);
 }
 function up2(id){
- const W=id.width*2,H=id.height*2;if(Math.max(W,H)>8000)throw new Error('slika je već dovoljno velika (najviše 8000 px).');
+ const W=id.width*2,H=id.height*2;if(Math.max(W,H)>8000||W*H>MAXPX)throw new Error('slika je već dovoljno velika za uvećanje na ovom uređaju.');
  const s=document.createElement('canvas');s.width=id.width;s.height=id.height;s.getContext('2d').putImageData(id,0,0);
  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(s,0,0,W,H);
  return unsharp(x.getImageData(0,0,W,H),.7,1);
@@ -431,7 +435,7 @@ const A={
  wb:['Balans bele',wb],
  contrast:['Auto kontrast',id=>levels(id,.005,false)],
  dust:['Uklanjam prašinu',id=>dust(id,+$('sens').value)],
- auto:['Auto poboljšanje',id=>unsharp(adjust(levels(id,.005,false),{b:0,c:0,s:14,t:0,sh:0}),.45,1)],
+ auto:['Auto poboljšanje',id=>{const m=mean(id);return unsharp(adjust(matchMean(levels(id,.005,false),Math.min(150,Math.max(m,95))),{s:14}),.45,1)}],
  denoise:['Uklanjam šum',id=>denoise(id,+$('nz').value)],
  sharp:['Izoštravam',id=>unsharp(id,+$('sp').value*.4,1+(+$('sp').value>3))],
  up:['Povećavam 2×',up2],
