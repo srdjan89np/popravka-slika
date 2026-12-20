@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Popravka slika</title>
+<meta name="claude:search" content="Alat za popravku slika u pregledaču: restauracija starih fotografija (izbledele boje, prašina, ogrebotine), poboljšanje kvaliteta (svetlina, kontrast, šum, oštrina, uvećanje 2x) i spasavanje oštećenih JPEG i PNG fajlova. Korisnik ubaci sliku, prstom označi ogrebotine i preuzme popravljenu sliku. Sve se radi lokalno, slično jednostavnom foto-editoru za restauraciju.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f3,#0f1117);--ink:light-dark(#16171c,#eceef4);--mut:light-dark(#5b5e6c,#a3a7b6);--pan:light-dark(#fff,#181b24);--line:light-dark(#dcdde3,#2b2f3c);--ac:light-dark(#2f42f5,#7d8bff);--ac2:light-dark(#e9ebff,#232a55);--on:light-dark(#fff,#0f1117)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0}
+button,.btn,select{font:600 15px Manrope,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--pan);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+button.p,.btn.p{background:var(--ac);color:var(--on);border-color:var(--ac)}
+button:disabled{opacity:.45;cursor:default}
+input[type=range]{width:100%;accent-color:var(--ac);height:32px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--ac);color:var(--on);padding:22px 16px 18px}
+header div{max-width:1240px;margin:auto}
+header h1{font-size:clamp(32px,7vw,48px);font-weight:800;letter-spacing:-.02em}
+header p{margin:6px 0 0;opacity:.88;font-size:15px}
+</style>
+<header><div><h1>Popravka slika</h1><p>Stare fotke, loš kvalitet i pokvareni fajlovi. Sve se obrađuje na tvom uređaju — slike se nigde ne šalju.</p></div></header>
+
+<style>
+main{max-width:1240px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.bar .sp{flex:1}
+#stage{background:#1c1e25;border-radius:16px;min-height:300px;display:grid;place-items:center;padding:10px;position:relative;overflow:hidden}
+#wrap{position:relative;width:min(100%,calc(62vh * var(--ar,1.5)))}
+#wrap canvas{display:block;width:100%;height:auto;border-radius:6px}
+#mk{position:absolute;inset:0;height:100%!important;opacity:.55;pointer-events:none}
+body[data-tab=rest] #mk{pointer-events:auto;touch-action:none;cursor:crosshair}
+#empty{color:#e8e9ee;text-align:center;padding:30px}
+#empty p{color:#b5b8c4}
+#busy{position:absolute;inset:0;background:rgba(15,17,23,.72);color:#fff;display:grid;place-items:center;font-weight:600;font-size:17px}
+#busy[hidden]{display:none}
+.meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin-top:8px}
+#note{margin-top:10px;background:var(--ac2);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#note[hidden]{display:none}
+#note span{flex:1;min-width:200px}
+.tag{font-size:13px;color:var(--mut)}
+</style>
+<main>
+<section>
+ <div class="bar">
+  <label class="btn p">Otvori sliku<input id="file" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.cr2,.nef,.arw,.dng" hidden></label>
+  <button id="undo" disabled>Poništi</button>
+  <button id="cmp" disabled>Drži: original</button>
+  <span class="sp"></span>
+  <select id="fmt" aria-label="Format"><option value="jpg">JPG</option><option value="png">PNG</option></select>
+  <button id="save" class="p" disabled>Sačuvaj</button>
+ </div>
+ <div id="stage">
+  <div id="empty"><h2>Ubaci sliku</h2><p>Ili prevuci fajl ovde.</p></div>
+  <div id="wrap" hidden><canvas id="cv"></canvas><canvas id="mk"></canvas></div>
+  <div id="busy" hidden><span id="busyT">Obrađujem…</span></div>
+ </div>
+ <div class="meta"><span id="st">Učitan je primer stare fotke — probaj alate ili otvori svoju sliku.</span><span id="dim"></span></div>
+ <div id="note" hidden><span id="noteT"></span><button id="crop">Odseci</button></div>
+</section>
+
+<style>
+aside{background:var(--pan);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line)}
+nav button{border:0;border-radius:0;background:none;min-height:52px;padding:0 6px;font-size:14px;color:var(--mut);border-bottom:3px solid transparent}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ac)}
+.pane{padding:16px;display:grid;gap:18px}
+.pane[hidden]{display:none}
+.grp{display:grid;gap:8px}
+.grp h3{font-size:17px}
+.grp p{margin:0;font-size:14px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.sl{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;align-items:center;gap:8px;font-size:14px}
+.sl output{text-align:end;color:var(--mut);font-variant-numeric:tabular-nums}
+hr{border:0;border-top:1px solid var(--line);margin:0}
+#rep{font-size:14px;margin:0;padding-left:18px;color:var(--mut)}
+#rep:empty{display:none}
+.card{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px}
+.card img{width:96px;height:96px;object-fit:cover;border-radius:8px;background:#1c1e25}
+.card b{display:block;font-size:15px}
+.card span{font-size:13px;color:var(--mut);display:block;margin-bottom:6px}
+.card button{min-height:40px;padding:0 12px;font-size:14px}
+</style>
+<aside>
+ <nav role="tablist">
+  <button data-t="rest" aria-selected="true">Stare fotke</button>
+  <button data-t="qual" aria-selected="false">Kvalitet</button>
+  <button data-t="fix" aria-selected="false">Pokvaren fajl</button>
+ </nav>
+
+ <div class="pane" id="p-rest">
+  <div class="grp"><h3>Izbledele boje</h3><p>Vraća pune boje i uklanja žuto-smeđi ton starih fotografija.</p>
+   <div class="row"><button class="p" data-a="colors">Vrati boje</button><button data-a="wb">Balans bele</button><button data-a="contrast">Auto kontrast</button></div></div>
+  <hr>
+  <div class="grp"><h3>Prašina i tačkice</h3><p>Automatski pronalazi sitne tačke i mrlje i popunjava ih okolinom.</p>
+   <label class="sl">Osetljivost<input id="sens" type="range" min="1" max="7" value="4"><output id="o-sens">4</output></label>
+   <div class="row"><button class="p" data-a="dust">Ukloni prašinu</button></div></div>
+  <hr>
+  <div class="grp"><h3>Ogrebotine i pukotine</h3><p>Prevuci prstom preko oštećenja na slici, pa dodirni Popravi.</p>
+   <label class="sl">Četkica<input id="bs" type="range" min="3" max="60" value="14"><output id="o-bs">14</output></label>
+   <div class="row"><button class="p" id="heal" disabled>Popravi označeno</button><button id="clr">Obriši oznake</button></div></div>
+  <hr>
+  <div class="row"><button id="reset" disabled>Vrati na original</button></div>
+ </div>
+
+ <div class="pane" id="p-qual" hidden>
+  <div class="grp"><h3>Jednim dodirom</h3><p>Kontrast, boje i blaga oštrina zajedno.</p>
+   <div class="row"><button class="p" data-a="auto">Auto poboljšanje</button></div></div>
+  <hr>
+  <div class="grp"><h3>Ručno podešavanje</h3>
+   <label class="sl">Svetlina<input id="b" type="range" min="-100" max="100" value="0"><output id="o-b">0</output></label>
+   <label class="sl">Kontrast<input id="c" type="range" min="-100" max="100" value="0"><output id="o-c">0</output></label>
+   <label class="sl">Zasićenost<input id="s" type="range" min="-100" max="100" value="0"><output id="o-s">0</output></label>
+   <label class="sl">Toplina<input id="t" type="range" min="-100" max="100" value="0"><output id="o-t">0</output></label>
+   <label class="sl">Senke<input id="sh" type="range" min="0" max="100" value="0"><output id="o-sh">0</output></label>
+   <div class="row"><button class="p" id="apply" disabled>Primeni</button><button id="rs">Resetuj klizače</button></div></div>
+  <hr>
+  <div class="grp"><h3>Šum i zrnce</h3><p>Uklanja šum sa noćnih i mutnih fotki, a čuva ivice.</p>
+   <label class="sl">Jačina<input id="nz" type="range" min="1" max="5" value="2"><output id="o-nz">2</output></label>
+   <div class="row"><button data-a="denoise">Ukloni šum</button></div></div>
+  <div class="grp"><h3>Oštrina</h3>
+   <label class="sl">Jačina<input id="sp" type="range" min="1" max="5" value="2"><output id="o-sp">2</output></label>
+   <div class="row"><button data-a="sharp">Izoštri</button></div></div>
+  <div class="grp"><h3>Veličina</h3><p>Duplo veća slika uz izoštravanje — za male i stare fotke.</p>
+   <div class="row"><button data-a="up">Povećaj 2×</button></div></div>
+ </div>
+
+ <div class="pane" id="p-fix" hidden>
+  <div class="grp"><h3>Spasavanje oštećenog fajla</h3><p>Za slike koje neće da se otvore, prikazuju se do pola ili imaju sivi deo. Radi sa JPG i PNG, a iz RAW fajlova (CR2, NEF, ARW, DNG) vadi ugrađene preglede.</p>
+   <div class="row"><label class="btn p">Izaberi oštećen fajl<input id="file2" type="file" hidden></label><button id="crop2" disabled>Odseci sivi deo na dnu</button></div></div>
+  <ul id="rep"></ul>
+  <div id="res" class="grp"></div>
+ </div>
+</aside>
+</main>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true}),mk=$('mk'),mx=mk.getContext('2d',{willReadFrequently:true});
+const oc=document.createElement('canvas'),ox=oc.getContext('2d');
+const MAX=4000;
+let cur=null,shown=null,hist=[],name='slika',tab='rest',preview=false,marked=false,flat=0,dl=null,cands=[];
+try{window.claude?.use?.('downloads')?.then(n=>{dl=n}).catch(()=>{})}catch(e){}
+
+const msg=t=>{$('st').textContent=t};
+const busy=(on,t)=>{$('busy').hidden=!on;if(t)$('busyT').textContent=t};
+const tick=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,20)));
+const kb=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+
+function show(id){
+ if(cv.width!==id.width||cv.height!==id.height){cv.width=mk.width=id.width;cv.height=mk.height=id.height;$('wrap').style.setProperty('--ar',id.width/id.height)}
+ ctx.putImageData(id,0,0);shown=id;$('dim').textContent=id.width+' × '+id.height+' px';
+}
+function upd(){
+ const has=!!cur;
+ $('undo').disabled=!hist.length;['cmp','save','reset','crop2'].forEach(i=>$(i).disabled=!has);
+ $('heal').disabled=!marked;$('apply').disabled=!preview;
+ flat=has?flatBottom(cur):0;
+ $('note').hidden=!flat;if(flat)$('noteT').textContent='Na dnu slike je '+flat+' px praznog/sivog dela (oštećen kraj fajla).';
+}
+function clearMask(){mx.clearRect(0,0,mk.width,mk.height);marked=false}
+function load(id,n){
+ cur=id;hist=[];oc.width=id.width;oc.height=id.height;ox.putImageData(id,0,0);if(n)name=n;
+ $('empty').hidden=true;$('wrap').hidden=false;show(id);clearMask();resetSl(false);upd();
+}
+function commit(id,t){hist.push(cur);if(hist.length>10)hist.shift();cur=id;show(id);clearMask();msg(t);upd()}
+async function run(t,fn){
+ if(!cur)return;resetSl(false);busy(true,t+'…');await tick();
+ try{const r=fn(cur);if(r)commit(r,t+' — gotovo.')}catch(e){msg('Nije uspelo: '+e.message)}
+ busy(false);
+}
+function toData(src,w,h){
+ const s=Math.min(1,MAX/Math.max(w,h)),W=Math.round(w*s),H=Math.round(h*s),c=document.createElement('canvas');
+ c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(src,0,0,W,H);return{id:x.getImageData(0,0,W,H),scaled:s<1};
+}
+function decodeBlob(blob){return new Promise(res=>{
+ const u=URL.createObjectURL(blob),im=new Image();let t;
+ const done=v=>{clearTimeout(t);if(!v)URL.revokeObjectURL(u);res(v)};
+ t=setTimeout(()=>done(null),10000);
+ im.onload=()=>done(im.naturalWidth?{im,u,w:im.naturalWidth,h:im.naturalHeight}:null);im.onerror=()=>done(null);im.src=u;
+})}
+
+async function openFile(f){
+ if(!f)return;busy(true,'Otvaram…');const r=await decodeBlob(f);busy(false);
+ const n=f.name.replace(/\.[^.]+$/,'')||'slika';
+ if(r){const {id,scaled}=toData(r.im,r.w,r.h);URL.revokeObjectURL(r.u);load(id,n);
+  msg('Otvoreno: '+f.name+(scaled?' (smanjeno na '+id.width+' px radi brzine)':''));}
+ else{name=n;switchTab('fix');msg('Slika ne može normalno da se otvori — pokrećem popravku fajla.');repair(f)}
+}
+
+/* ---------- obrada ---------- */
+function levels(id,clip,per){
+ const{width:w,height:h,data:d}=id,n=w*h,o=new Uint8ClampedArray(d),H=[0,1,2,3].map(()=>new Uint32Array(256));
+ for(let p=0;p<d.length;p+=4){H[0][d[p]]++;H[1][d[p+1]]++;H[2][d[p+2]]++;H[3][(77*d[p]+150*d[p+1]+29*d[p+2])>>8]++}
+ const lut=hg=>{let lo=0,hi=255,c=0;const t=n*clip;while(lo<254&&(c+=hg[lo])<=t)lo++;c=0;while(hi>1&&(c+=hg[hi])<=t)hi--;
+  if(hi-lo<16)return null;const L=new Uint8ClampedArray(256);for(let v=0;v<256;v++)L[v]=(v-lo)*255/(hi-lo);return L};
+ let Ls;if(per)Ls=[lut(H[0]),lut(H[1]),lut(H[2])];else{const l=lut(H[3]);Ls=[l,l,l]}
+ for(let p=0;p<d.length;p+=4)for(let c=0;c<3;c++)if(Ls[c])o[p+c]=Ls[c][d[p+c]];
+ return new ImageData(o,w,h);
+}
+function wb(id){
+ const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d);let r=0,g=0,b=0;
+ for(let p=0;p<d.length;p+=4){r+=d[p];g+=d[p+1];b+=d[p+2]}
+ const a=(r+g+b)/3,k=[a/(r||1),a/(g||1),a/(b||1)];
+ for(let p=0;p<d.length;p+=4)for(let c=0;c<3;c++)o[p+c]=d[p+c]*k[c];
+ return new ImageData(o,w,h);
+}
+function adjust(id,v){
+ const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d.length),c=v.c*2.55,cf=259*(c+255)/(255*(259-c)),g=1/(1+v.sh/100*1.2),s=1+v.s/100,t=v.t*.5;
+ const lut=new Float32Array(256);for(let i=0;i<256;i++){const x=255*Math.pow(i/255,g);lut[i]=cf*(x+v.b*1.5-128)+128}
+ for(let p=0;p<d.length;p+=4){const r=lut[d[p]],gg=lut[d[p+1]],b=lut[d[p+2]],l=.299*r+.587*gg+.114*b;
+  o[p]=l+(r-l)*s+t;o[p+1]=l+(gg-l)*s;o[p+2]=l+(b-l)*s-t;o[p+3]=d[p+3]}
+ return new ImageData(o,w,h);
+}
+function blurPass(a,b,w,h,r,hz){
+ const len=hz?w:h,lines=hz?h:w,step=hz?4:w*4,div=2*r+1;
+ for(let l=0;l<lines;l++){const base=hz?l*w*4:l*4;
+  for(let c=0;c<3;c++){let s=0;for(let k=-r;k<=r;k++)s+=a[base+Math.min(len-1,Math.max(0,k))*step+c];
+   for(let i=0;i<len;i++){b[base+i*step+c]=s/div;s+=a[base+Math.min(len-1,i+r+1)*step+c]-a[base+Math.max(0,i-r)*step+c]}}}
+}
+function blur(d,w,h,r){const a=new Uint8ClampedArray(d),b=new Uint8ClampedArray(d.length);for(let k=0;k<2;k++){blurPass(a,b,w,h,r,true);blurPass(b,a,w,h,r,false)}return a}
+function unsharp(id,amt,r){
+ const{width:w,height:h,data:d}=id,b=blur(d,w,h,r),o=new Uint8ClampedArray(d);
+ for(let p=0;p<d.length;p+=4)for(let c=0;c<3;c++){const df=d[p+c]-b[p+c];if(df>2||df<-2)o[p+c]=d[p+c]+amt*df}
+ return new ImageData(o,w,h);
+}
+function denoise(id,k){
+ const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d.length),R=k>3?3:2,sr=5+k*6,ss=R*.7+.3;
+ const rw=new Float32Array(766);for(let i=0;i<766;i++)rw[i]=Math.exp(-((i/3)**2)/(2*sr*sr));
+ const off=[];for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++)off.push(dx,dy,Math.exp(-(dx*dx+dy*dy)/(2*ss*ss)));
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const p=(y*w+x)*4,r0=d[p],g0=d[p+1],b0=d[p+2];let R1=0,G1=0,B1=0,S=0;
+  for(let j=0;j<off.length;j+=3){let xx=x+off[j],yy=y+off[j+1];if(xx<0)xx=0;else if(xx>=w)xx=w-1;if(yy<0)yy=0;else if(yy>=h)yy=h-1;
+   const q=(yy*w+xx)*4,r=d[q],g=d[q+1],b=d[q+2],wt=off[j+2]*rw[Math.abs(r-r0)+Math.abs(g-g0)+Math.abs(b-b0)];R1+=r*wt;G1+=g*wt;B1+=b*wt;S+=wt}
+  o[p]=R1/S;o[p+1]=G1/S;o[p+2]=B1/S;o[p+3]=d[p+3];
+ }
+ return new ImageData(o,w,h);
+}
+function up2(id){
+ const W=id.width*2,H=id.height*2;if(Math.max(W,H)>8000)throw new Error('slika je već dovoljno velika (najviše 8000 px).');
+ const s=document.createElement('canvas');s.width=id.width;s.height=id.height;s.getContext('2d').putImageData(id,0,0);
+ const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(s,0,0,W,H);
+ return unsharp(x.getImageData(0,0,W,H),.7,1);
+}
+function inpaint(id,m){
+ const{width:w,height:h}=id,d=new Uint8ClampedArray(id.data),k=new Uint8Array(m.length);let todo=[];
+ for(let i=0;i<m.length;i++){if(m[i])todo.push(i);else k[i]=1}
+ const all=todo.slice(),nb=[[-1,0,1],[1,0,1],[0,-1,1],[0,1,1],[-1,-1,.7],[1,-1,.7],[-1,1,.7],[1,1,.7]];
+ while(todo.length){
+  const next=[],fi=[],fv=[];
+  for(const i of todo){const x=i%w,y=(i-x)/w;let r=0,g=0,b=0,s=0;
+   for(const[dx,dy,wt]of nb){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const j=yy*w+xx;if(!k[j])continue;const q=j*4;r+=d[q]*wt;g+=d[q+1]*wt;b+=d[q+2]*wt;s+=wt}
+   if(s){fi.push(i);fv.push(r/s,g/s,b/s)}else next.push(i)}
+  if(!fi.length)break;
+  for(let t=0;t<fi.length;t++){const q=fi[t]*4;d[q]=fv[t*3];d[q+1]=fv[t*3+1];d[q+2]=fv[t*3+2];k[fi[t]]=1}
+  todo=next;
+ }
+ for(let pass=0;pass<6;pass++)for(const i of all){const x=i%w,y=(i-x)/w;if(x<1||y<1||x>=w-1||y>=h-1)continue;const q=i*4;
+  for(let c=0;c<3;c++)d[q+c]=(d[q-4+c]+d[q+4+c]+d[q-w*4+c]+d[q+w*4+c])/4}
+ return new ImageData(d,w,h);
+}
+function dust(id,sens){
+ const{width:w,height:h,data:d}=id,n=w*h,R=10,N=(2*R+1)**2,L=new Uint8Array(n);
+ for(let i=0,p=0;i<n;i++,p+=4)L[i]=(77*d[p]+150*d[p+1]+29*d[p+2])>>8;
+ const hs=new Uint16Array(n),hq=new Uint32Array(n);
+ for(let y=0;y<h;y++){const b=y*w;let s=0,q=0;for(let k=-R;k<=R;k++){const v=L[b+Math.min(w-1,Math.max(0,k))];s+=v;q+=v*v}
+  for(let x=0;x<w;x++){hs[b+x]=s;hq[b+x]=q;const a=L[b+Math.min(w-1,x+R+1)],r=L[b+Math.max(0,x-R)];s+=a-r;q+=a*a-r*r}}
+ const cs=new Float64Array(w),cq=new Float64Array(w);
+ for(let k=-R;k<=R;k++){const b=Math.min(h-1,Math.max(0,k))*w;for(let x=0;x<w;x++){cs[x]+=hs[b+x];cq[x]+=hq[b+x]}}
+ const thr=48-sens*5,fac=3.2-sens*.2,m=new Uint8Array(n);let cnt=0;
+ for(let y=0;y<h;y++){const b=y*w;
+  for(let x=0;x<w;x++){const mean=cs[x]/N,v=cq[x]/N-mean*mean,sd=Math.sqrt(v>0?v:0),dv=Math.abs(L[b+x]-mean);if(dv>thr&&dv>fac*sd){m[b+x]=1;cnt++}}
+  const a=Math.min(h-1,y+R+1)*w,r=Math.max(0,y-R)*w;for(let x=0;x<w;x++){cs[x]+=hs[a+x]-hs[r+x];cq[x]+=hq[a+x]-hq[r+x]}}
+ if(!cnt)throw new Error('nisam našao tačkice — pojačaj osetljivost.');
+ if(cnt>n*.04)throw new Error('previše tačaka bi bilo izmenjeno — smanji osetljivost.');
+ const m2=new Uint8Array(n);
+ for(let i=0;i<n;i++)if(m[i]){const x=i%w,y=(i-x)/w;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<w&&yy<h)m2[yy*w+xx]=1}}
+ return inpaint(id,m2);
+}
+function flatBottom(id){
+ const{width:w,height:h,data:d}=id;let n=0;
+ for(let y=h-1;y>=0;y--){const o=y*w*4,r0=d[o],g0=d[o+1],b0=d[o+2];let ok=true;
+  for(let x=0;x<w;x+=2){const p=o+x*4;if(Math.abs(d[p]-r0)>4||Math.abs(d[p+1]-g0)>4||Math.abs(d[p+2]-b0)>4){ok=false;break}}
+  if(!ok)break;n++}
+ return n>=Math.max(4,h*.01)&&n<h?n:0;
+}
+function crop(id,rows){const{width:w,height:h,data:d}=id,H=h-rows;return new ImageData(new Uint8ClampedArray(d.subarray(0,w*H*4)),w,H)}
+
+/* ---------- popravka fajla ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function chunk(type,data){const o=new Uint8Array(12+data.length),v=new DataView(o.buffer);v.setUint32(0,data.length);o.set(type,4);o.set(data,8);v.setUint32(8+data.length,crc(o.subarray(4,8+data.length)));return o}
+function fixPng(b){
+ const parts=[new Uint8Array([137,80,78,71,13,10,26,10])],dv=new DataView(b.buffer,b.byteOffset,b.byteLength);let p=8,end=false,trunc=false;
+ while(p+8<=b.length){const len=dv.getUint32(p),ty=String.fromCharCode(b[p+4],b[p+5],b[p+6],b[p+7]);if(!/^[A-Za-z]{4}$/.test(ty))break;
+  const data=b.subarray(p+8,Math.min(b.length,p+8+len));if(data.length<len)trunc=true;parts.push(chunk(b.subarray(p+4,p+8),data));p+=12+len;
+  if(ty==='IEND'){end=true;break}if(trunc)break}
+ if(!end)parts.push(chunk(new Uint8Array([73,69,78,68]),new Uint8Array(0)));
+ return{blob:new Blob(parts,{type:'image/png'}),trunc};
+}
+function find(b,pat,lim){const r=[];let i=0;while(r.length<lim){i=b.indexOf(pat[0],i);if(i<0)break;let ok=true;for(let k=1;k<pat.length;k++)if(b[i+k]!==pat[k]){ok=false;break}if(ok)r.push(i);i++}return r}
+function sniff(b){
+ const s=String.fromCharCode(...b.subarray(0,12));
+ if(b[0]===0xFF&&b[1]===0xD8)return'JPEG';if(b[0]===0x89&&s.slice(1,4)==='PNG')return'PNG';
+ if(s.startsWith('GIF8'))return'GIF';if(s.startsWith('RIFF')&&s.slice(8,12)==='WEBP')return'WebP';if(s.startsWith('BM'))return'BMP';
+ if(s.slice(4,8)==='ftyp')return/hei|mif|hev/.test(s.slice(8,12))?'HEIC':'ftyp';
+ if(s.startsWith('II*\0')||s.startsWith('MM\0*'))return'TIFF/RAW';return null;
+}
+async function repair(f){
+ const buf=new Uint8Array(await f.arrayBuffer()),rep=$('rep'),res=$('res'),log=[];
+ cands.forEach(c=>URL.revokeObjectURL(c.u));cands=[];res.textContent='';rep.textContent='';
+ busy(true,'Analiziram fajl…');await tick();
+ const kind=sniff(buf);
+ log.push('Fajl: '+kb(buf.length)+', prepoznat tip: '+(kind||'nepoznat (oštećeno zaglavlje)')+'.');
+ let zeros=0;for(let i=0;i<buf.length;i+=97)if(!buf[i])zeros++;
+ const add=async(label,blob,ext)=>{const r=await decodeBlob(blob);if(!r)return;
+  if(cands.some(c=>c.w===r.w&&c.h===r.h)){URL.revokeObjectURL(r.u);return}cands.push({label,blob,ext,...r})};
+ await add('Fajl se otvara bez popravke',f,(f.name.split('.').pop()||'jpg').toLowerCase());
+ const sois=find(buf,[0xFF,0xD8,0xFF],25);
+ if(sois.length)log.push('Pronađeno JPEG početaka: '+sois.length+'.');
+ for(const p of sois){busy(true,'Probam JPEG na poziciji '+p+'…');
+  const seg=buf.subarray(p),okEnd=seg[seg.length-2]===0xFF&&seg[seg.length-1]===0xD9;
+  await add(p===0?(okEnd?'JPEG':'JPEG — dodat nedostajući kraj fajla'):'JPEG izvučen iz fajla (pozicija '+p+')',new Blob(okEnd?[seg]:[seg,new Uint8Array([0xFF,0xD9])],{type:'image/jpeg'}),'jpg')}
+ const ih=find(buf,[0x49,0x48,0x44,0x52],5).filter(p=>p>=12);
+ for(const p of ih){busy(true,'Popravljam PNG…');const{blob,trunc}=fixPng(buf.subarray(p-12));
+  await add('PNG — obnovljeno zaglavlje i kontrolni zbirovi'+(trunc?', fajl je bio odsečen':''),blob,'png')}
+ busy(false);
+ cands.sort((a,b)=>b.w*b.h-a.w*a.h);
+ if(kind==='HEIC')log.push('HEIC (iPhone) format većina pregledača ne otvara — pretvori ga u JPG pa probaj ponovo.');
+ if(!cands.length)log.push(zeros/(buf.length/97)>.9?'Fajl je skoro ceo popunjen nulama — podaci slike nisu tu i ne mogu se vratiti.':'Nijedna slika nije pronađena. Fajl je možda šifrovan ili jako oštećen — probaj original sa kartice/telefona ili program PhotoRec.');
+ else log.push('Pronađeno slika: '+cands.length+'. Najveća je verovatno glavna.');
+ log.forEach(t=>{const li=document.createElement('li');li.textContent=t;rep.append(li)});
+ res.innerHTML=cands.map((c,i)=>`<div class="card"><img src="${c.u}" alt=""><div><b>${c.w} × ${c.h} px${i===0?' — glavna':c.w*c.h<500000?' — umanjeni pregled':''}</b><span>${c.label} · ${kb(c.blob.size)}</span><div class="row"><button class="p" data-o="${i}">Otvori u editoru</button><button data-s="${i}">Sačuvaj fajl</button></div></div></div>`).join('');
+ msg(cands.length?'Analiza gotova — izaberi sliku ispod.':'Popravka nije uspela.');
+}
+$('res').addEventListener('click',e=>{
+ const o=e.target.closest('[data-o]'),s=e.target.closest('[data-s]');
+ if(o){const c=cands[+o.dataset.o];const{id}=toData(c.im,c.w,c.h);load(id);switchTab('rest');msg('Spasena slika je otvorena — sada je možeš i doterati.')}
+ if(s){const c=cands[+s.dataset.s];saveBlob(c.blob,name+'-spaseno.'+(c.ext==='png'?'png':'jpg'))}
+});
+
+/* ---------- čuvanje ---------- */
+async function saveBlob(blob,fn){
+ if(dl){try{await dl.save({filename:fn,data:blob});msg('Sačuvano: '+fn);return}catch(e){
+  if(e&&e.code==='declined'){msg('Čuvanje je otkazano.');return}
+  if(e&&e.code==='host_unavailable'){msg('Ova aplikacija ne može da čuva fajlove — otvori stranicu u pregledaču.');return}}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000);msg('Preuzimanje: '+fn);
+}
+$('save').onclick=()=>{
+ if(!cur)return;if(preview)applyAdj();show(cur);const png=$('fmt').value==='png';
+ cv.toBlob(b=>b&&saveBlob(b,name+'-popravljeno.'+(png?'png':'jpg')),png?'image/png':'image/jpeg',.93);
+};
+
+/* ---------- klizači ---------- */
+const SL=['b','c','s','t','sh'];
+const vals=()=>Object.fromEntries(SL.map(k=>[k,+$(k).value]));
+let raf=0;
+function resetSl(draw){SL.forEach(k=>{$(k).value=0;$('o-'+k).textContent=0});if(preview&&draw!==false&&cur)show(cur);preview=false;$('apply').disabled=true}
+function applyAdj(){if(!preview||!cur)return;const r=adjust(cur,vals());preview=false;resetSl(false);commit(r,'Podešavanje primenjeno.')}
+SL.forEach(k=>$(k).addEventListener('input',()=>{$('o-'+k).textContent=$(k).value;if(!cur)return;
+ preview=SL.some(x=>+$(x).value!==0);$('apply').disabled=!preview;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>show(preview?adjust(cur,vals()):cur))}));
+['sens','bs','nz','sp'].forEach(k=>$(k).addEventListener('input',()=>{$('o-'+k).textContent=$(k).value}));
+$('apply').onclick=applyAdj;$('rs').onclick=()=>resetSl(true);
+
+/* ---------- akcije ---------- */
+const A={
+ colors:['Vraćam boje',id=>levels(id,.004,true)],
+ wb:['Balans bele',wb],
+ contrast:['Auto kontrast',id=>levels(id,.005,false)],
+ dust:['Uklanjam prašinu',id=>dust(id,+$('sens').value)],
+ auto:['Auto poboljšanje',id=>unsharp(adjust(levels(id,.005,false),{b:0,c:0,s:14,t:0,sh:0}),.45,1)],
+ denoise:['Uklanjam šum',id=>denoise(id,+$('nz').value)],
+ sharp:['Izoštravam',id=>unsharp(id,+$('sp').value*.4,1+(+$('sp').value>3))],
+ up:['Povećavam 2×',up2]
+};
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const[t,fn]=A[b.dataset.a];run(t,fn)});
+$('undo').onclick=()=>{if(!hist.length)return;resetSl(false);cur=hist.pop();show(cur);clearMask();msg('Poništeno.');upd()};
+$('reset').onclick=()=>{if(!cur)return;const id=ox.getImageData(0,0,oc.width,oc.height);commit(id,'Vraćeno na original (možeš poništiti).')};
+const doCrop=()=>{if(cur&&flat)commit(crop(cur,flat),'Odsečen prazan deo na dnu.');else msg('Nema praznog dela na dnu za odsecanje.')};
+$('crop').onclick=doCrop;$('crop2').onclick=doCrop;
+
+const cmpOn=()=>{if(cur)ctx.drawImage(oc,0,0,cv.width,cv.height)};
+const cmpOff=()=>{if(shown)ctx.putImageData(shown,0,0)};
+$('cmp').addEventListener('pointerdown',cmpOn);['pointerup','pointerleave','pointercancel'].forEach(e=>$('cmp').addEventListener(e,cmpOff));
+$('cmp').addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---------- četkica ---------- */
+let drawing=false,last=null;
+const pt=e=>{const r=mk.getBoundingClientRect(),s=mk.width/r.width;return{x:(e.clientX-r.left)*s,y:(e.clientY-r.top)*s,s}};
+function stroke(a,b){mx.strokeStyle='#ff2d55';mx.lineCap='round';mx.lineJoin='round';mx.lineWidth=+$('bs').value*b.s;mx.beginPath();mx.moveTo(a.x,a.y);mx.lineTo(b.x+.01,b.y);mx.stroke()}
+mk.addEventListener('pointerdown',e=>{if(tab!=='rest'||!cur)return;if(preview)applyAdj();drawing=true;mk.setPointerCapture(e.pointerId);last=pt(e);stroke(last,last)});
+mk.addEventListener('pointermove',e=>{if(!drawing)return;const p=pt(e);stroke(last,p);last=p});
+['pointerup','pointercancel'].forEach(t=>mk.addEventListener(t,()=>{if(drawing){drawing=false;marked=true;$('heal').disabled=false}}));
+$('clr').onclick=()=>{clearMask();$('heal').disabled=true};
+$('heal').onclick=()=>run('Popravljam ogrebotine',id=>{
+ const a=mx.getImageData(0,0,mk.width,mk.height).data,m=new Uint8Array(id.width*id.height);let n=0;
+ for(let i=0;i<m.length;i++)if(a[i*4+3]>20){m[i]=1;n++}
+ if(!n)throw new Error('ništa nije označeno.');return inpaint(id,m);
+});
+
+/* ---------- kartice i fajlovi ---------- */
+function switchTab(t){tab=t;document.body.dataset.tab=t;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+ ['rest','qual','fix'].forEach(k=>$('p-'+k).hidden=k!==t)}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.t));
+switchTab('rest');
+$('file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
+$('file2').onchange=e=>{const f=e.target.files[0];if(f){name=f.name.replace(/\.[^.]+$/,'')||'slika';repair(f)}e.target.value=''};
+const st=$('stage');
+st.addEventListener('dragover',e=>e.preventDefault());
+st.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});
+
+/* ---------- primer stare fotke ---------- */
+function sample(){
+ const W=1200,H=800,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+ let g=x.createLinearGradient(0,0,0,H*.6);g.addColorStop(0,'#5d9be0');g.addColorStop(1,'#f4d7a2');x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.fillStyle='#fff3c4';x.beginPath();x.arc(860,300,60,0,7);x.fill();
+ x.fillStyle='#5f7d8f';x.beginPath();x.moveTo(0,460);x.lineTo(220,250);x.lineTo(420,430);x.lineTo(640,220);x.lineTo(900,450);x.lineTo(1200,300);x.lineTo(1200,520);x.lineTo(0,520);x.fill();
+ g=x.createLinearGradient(0,480,0,H);g.addColorStop(0,'#4f8a3c');g.addColorStop(1,'#2f5a22');x.fillStyle=g;x.fillRect(0,480,W,H);
+ x.fillStyle='#3d7fb0';x.beginPath();x.ellipse(820,640,300,70,0,0,7);x.fill();
+ x.fillStyle='#e9e1d3';x.fillRect(250,470,220,150);x.fillStyle='#b3402e';x.beginPath();x.moveTo(230,475);x.lineTo(360,380);x.lineTo(490,475);x.fill();
+ x.fillStyle='#6b4428';x.fillRect(335,540,50,80);x.fillStyle='#8cc4e8';x.fillRect(275,500,40,36);x.fillRect(405,500,40,36);
+ for(let i=0;i<9;i++){const tx=60+i*24+(i%2)*10,ty=560+(i%3)*14;x.fillStyle='#24461b';x.beginPath();x.moveTo(tx,ty-110);x.lineTo(tx-34,ty);x.lineTo(tx+34,ty);x.fill()}
+ const id=x.getImageData(0,0,W,H),d=id.data;
+ for(let p=0;p<d.length;p+=4){const n=(Math.random()-.5)*22,l=(d[p]+d[p+1]+d[p+2])/3;
+  d[p]=(l*.5+d[p]*.2)*.75+95+n;d[p+1]=(l*.5+d[p+1]*.2)*.7+78+n;d[p+2]=(l*.5+d[p+2]*.2)*.55+58+n}
+ x.putImageData(id,0,0);
+ for(let i=0;i<260;i++){x.fillStyle=Math.random()<.6?'rgba(40,30,20,.85)':'rgba(255,250,235,.9)';x.beginPath();x.arc(Math.random()*W,Math.random()*H,.8+Math.random()*2.2,0,7);x.fill()}
+ x.strokeStyle='rgba(255,252,240,.85)';x.lineWidth=2.5;
+ for(let k=0;k<3;k++){x.beginPath();let px=150+Math.random()*900,py=0;x.moveTo(px,py);while(py<H){py+=40;px+=(Math.random()-.5)*30;x.lineTo(px,py)}x.stroke()}
+ return x.getImageData(0,0,W,H);
+}
+load(sample(),'primer');
+msg('Učitan je primer stare fotke — probaj alate ili otvori svoju sliku.');
+}
+</script>
+</body>
+</html>
