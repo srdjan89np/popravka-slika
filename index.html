@@ -9,7 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f6f6f3,#0f1117);--ink:light-dark(#16171c,#eceef4);--mut:light-dark(#5b5e6c,#a3a7b6);--pan:light-dark(#fff,#181b24);--line:light-dark(#dcdde3,#2b2f3c);--ac:light-dark(#2f42f5,#7d8bff);--ac2:light-dark(#e9ebff,#232a55);--on:light-dark(#fff,#0f1117)}
+:root{color-scheme:light dark;--bg:#f6f6f3;--ink:#16171c;--mut:#5b5e6c;--pan:#fff;--line:#dcdde3;--ac:#2f42f5;--ac2:#e9ebff;--on:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1117;--ink:#eceef4;--mut:#a3a7b6;--pan:#181b24;--line:#2b2f3c;--ac:#7d8bff;--ac2:#232a55;--on:#0f1117}}
+:root[data-theme=dark]{--bg:#0f1117;--ink:#eceef4;--mut:#a3a7b6;--pan:#181b24;--line:#2b2f3c;--ac:#7d8bff;--ac2:#232a55;--on:#0f1117}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
@@ -169,7 +171,8 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
 const $=i=>document.getElementById(i);
 const cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true}),mk=$('mk'),mx=mk.getContext('2d',{willReadFrequently:true});
 const oc=document.createElement('canvas'),ox=oc.getContext('2d');
-const MAX=4000,MAXPX=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?12e6:16e6;
+const MAX=4000,IOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),MAXPX=IOS?8e6:/Android|Mobile/i.test(navigator.userAgent)?12e6:16e6;
+const free=c=>{c.width=c.height=0};
 let cur=null,shown=null,hist=[],name='slika',tab='rest',pvKind=null,marked=false,flat=0,dl=null,cands=[],crop=null,ratio=0;
 try{window.claude?.use?.('downloads')?.then(n=>{dl=n}).catch(()=>{})}catch(e){}
 
@@ -202,7 +205,7 @@ async function run(t,fn){
 }
 function toData(src,w,h){
  const s=Math.min(1,MAX/Math.max(w,h),Math.sqrt(MAXPX/(w*h))),W=Math.round(w*s),H=Math.round(h*s),c=document.createElement('canvas');
- c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(src,0,0,W,H);return{id:x.getImageData(0,0,W,H),scaled:s<1};
+ c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(src,0,0,W,H);const id=x.getImageData(0,0,W,H);free(c);return{id,scaled:s<1};
 }
 function decodeBlob(blob){return new Promise(res=>{
  const u=URL.createObjectURL(blob),im=new Image();let t;
@@ -274,8 +277,8 @@ function denoise(id,k){
 function up2(id){
  const W=id.width*2,H=id.height*2;if(Math.max(W,H)>8000||W*H>MAXPX)throw new Error('slika je već dovoljno velika za uvećanje na ovom uređaju.');
  const s=document.createElement('canvas');s.width=id.width;s.height=id.height;s.getContext('2d').putImageData(id,0,0);
- const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(s,0,0,W,H);
- return unsharp(x.getImageData(0,0,W,H),.7,1);
+ const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(s,0,0,W,H);const r=x.getImageData(0,0,W,H);free(s);free(c);
+ return unsharp(r,.7,1);
 }
 function inpaint(id,m){
  const{width:w,height:h}=id,d=new Uint8ClampedArray(id.data),k=new Uint8Array(m.length);let todo=[];
@@ -323,8 +326,8 @@ function cutBottom(id,rows){const{width:w,height:h,data:d}=id,H=h-rows;return ne
 
 /* ---------- oblik ---------- */
 let cc=null,ccId=null;
-function toCanvas(id){if(ccId===id)return cc;const c=document.createElement('canvas');c.width=id.width;c.height=id.height;c.getContext('2d').putImageData(id,0,0);cc=c;ccId=id;return c}
-function drawTo(w,h,fn){const o=document.createElement('canvas');o.width=w;o.height=h;const x=o.getContext('2d');x.imageSmoothingQuality='high';fn(x);return x.getImageData(0,0,w,h)}
+function toCanvas(id){if(ccId===id)return cc;if(cc)free(cc);const c=document.createElement('canvas');c.width=id.width;c.height=id.height;c.getContext('2d').putImageData(id,0,0);cc=c;ccId=id;return c}
+function drawTo(w,h,fn){const o=document.createElement('canvas');o.width=w;o.height=h;const x=o.getContext('2d');x.imageSmoothingQuality='high';fn(x);const r=x.getImageData(0,0,w,h);free(o);return r}
 function rot90(id,cw){const W=id.width,H=id.height,s=toCanvas(id);return drawTo(H,W,x=>{x.translate(cw?H:0,cw?0:W);x.rotate((cw?1:-1)*Math.PI/2);x.drawImage(s,0,0)})}
 function flip(id,hz){const W=id.width,H=id.height,s=toCanvas(id);return drawTo(W,H,x=>{x.translate(hz?W:0,hz?0:H);x.scale(hz?-1:1,hz?1:-1);x.drawImage(s,0,0)})}
 function straighten(id,deg){
@@ -371,7 +374,7 @@ async function repair(f){
  log.push('Fajl: '+kb(buf.length)+', prepoznat tip: '+(kind||'nepoznat (oštećeno zaglavlje)')+'.');
  let zeros=0;for(let i=0;i<buf.length;i+=97)if(!buf[i])zeros++;
  const add=async(label,blob,ext)=>{const r=await decodeBlob(blob);if(!r)return;
-  if(cands.some(c=>c.w===r.w&&c.h===r.h)){URL.revokeObjectURL(r.u);return}cands.push({label,blob,ext,...r})};
+  if(cands.some(c=>c.w===r.w&&c.h===r.h)){URL.revokeObjectURL(r.u);return}r.id=toData(r.im,r.w,r.h).id;cands.push({label,blob,ext,...r})};
  await add('Fajl se otvara bez popravke',f,(f.name.split('.').pop()||'jpg').toLowerCase());
  const sois=find(buf,[0xFF,0xD8,0xFF],25);
  if(sois.length)log.push('Pronađeno JPEG početaka: '+sois.length+'.');
@@ -392,7 +395,7 @@ async function repair(f){
 }
 $('res').addEventListener('click',e=>{
  const o=e.target.closest('[data-o]'),s=e.target.closest('[data-s]');
- if(o){const c=cands[+o.dataset.o];const{id}=toData(c.im,c.w,c.h);load(id);switchTab('rest');msg('Spasena slika je otvorena — sada je možeš i doterati.')}
+ if(o){const c=cands[+o.dataset.o];load(c.id);switchTab('rest');msg('Spasena slika je otvorena — sada je možeš i doterati.')}
  if(s){const c=cands[+s.dataset.s];saveBlob(c.blob,name+'-spaseno.'+(c.ext==='png'?'png':'jpg'))}
 });
 
