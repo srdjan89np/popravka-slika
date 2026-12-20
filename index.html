@@ -450,7 +450,7 @@ $('reset').onclick=()=>{if(!cur)return;const id=ox.getImageData(0,0,oc.width,oc.
 const doCrop=()=>{if(cur&&flat)commit(cutBottom(cur,flat),'Odsečen prazan deo na dnu.');else msg('Nema praznog dela na dnu za odsecanje.')};
 $('crop').onclick=doCrop;$('crop2').onclick=doCrop;
 
-const cmpOn=()=>{if(cur)ctx.drawImage(oc,0,0,cv.width,cv.height)};
+const cmpOn=()=>{if(!cur)return;const W=cv.width,H=cv.height,k=Math.min(W/oc.width,H/oc.height),w=oc.width*k,h=oc.height*k;ctx.fillStyle='#1c1e25';ctx.fillRect(0,0,W,H);ctx.drawImage(oc,(W-w)/2,(H-h)/2,w,h)};
 const cmpOff=()=>{if(shown)ctx.putImageData(shown,0,0)};
 $('cmp').addEventListener('pointerdown',cmpOn);['pointerup','pointerleave','pointercancel'].forEach(e=>$('cmp').addEventListener(e,cmpOff));
 $('cmp').addEventListener('contextmenu',e=>e.preventDefault());
