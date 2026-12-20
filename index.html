@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Popravka slika</title>
-<meta name="claude:search" content="Alat za popravku slika u pregledaču: restauracija starih fotografija (izbledele boje, prašina, ogrebotine), poboljšanje kvaliteta (svetlina, kontrast, šum, oštrina, uvećanje 2x) i spasavanje oštećenih JPEG i PNG fajlova. Korisnik ubaci sliku, prstom označi ogrebotine i preuzme popravljenu sliku. Sve se radi lokalno, slično jednostavnom foto-editoru za restauraciju.">
+<meta name="claude:search" content="Alat za popravku slika u pregledaču: restauracija starih fotografija (izbledele boje, prašina, ogrebotine), poboljšanje kvaliteta (svetlina, kontrast, boje po kanalima, šum, oštrina, uvećanje 2x), isecanje, okretanje i ispravljanje nakrivljenih fotki i spasavanje oštećenih JPEG i PNG fajlova. Korisnik ubaci sliku, prstom označi ogrebotine i preuzme popravljenu sliku. Sve se radi lokalno, slično jednostavnom foto-editoru za restauraciju.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -40,7 +40,7 @@ main{max-width:1240px;margin:auto;padding:16px;display:grid;gap:16px;grid-templa
 #wrap{position:relative;width:min(100%,calc(62vh * var(--ar,1.5)))}
 #wrap canvas{display:block;width:100%;height:auto;border-radius:6px}
 #mk{position:absolute;inset:0;height:100%!important;opacity:.55;pointer-events:none}
-body[data-tab=rest] #mk{pointer-events:auto;touch-action:none;cursor:crosshair}
+body[data-tab=rest] #mk,body[data-tab=geo] #mk{pointer-events:auto;touch-action:none;cursor:crosshair}
 #empty{color:#e8e9ee;text-align:center;padding:30px}
 #empty p{color:#b5b8c4}
 #busy{position:absolute;inset:0;background:rgba(15,17,23,.72);color:#fff;display:grid;place-items:center;font-weight:600;font-size:17px}
@@ -72,8 +72,8 @@ body[data-tab=rest] #mk{pointer-events:auto;touch-action:none;cursor:crosshair}
 
 <style>
 aside{background:var(--pan);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line)}
-nav button{border:0;border-radius:0;background:none;min-height:52px;padding:0 6px;font-size:14px;color:var(--mut);border-bottom:3px solid transparent}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+nav button{border:0;border-radius:0;background:none;min-height:52px;padding:0 4px;font-size:13px;line-height:1.2;color:var(--mut);border-bottom:3px solid transparent}
 nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ac)}
 .pane{padding:16px;display:grid;gap:18px}
 .pane[hidden]{display:none}
@@ -96,6 +96,7 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
  <nav role="tablist">
   <button data-t="rest" aria-selected="true">Stare fotke</button>
   <button data-t="qual" aria-selected="false">Kvalitet</button>
+  <button data-t="geo" aria-selected="false">Oblik</button>
   <button data-t="fix" aria-selected="false">Pokvaren fajl</button>
  </nav>
 
@@ -124,6 +125,10 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
    <label class="sl">Zasićenost<input id="s" type="range" min="-100" max="100" value="0"><output id="o-s">0</output></label>
    <label class="sl">Toplina<input id="t" type="range" min="-100" max="100" value="0"><output id="o-t">0</output></label>
    <label class="sl">Senke<input id="sh" type="range" min="0" max="100" value="0"><output id="o-sh">0</output></label>
+   <p class="tag">Boje po kanalima — za fotke sa crvenim, zelenim ili plavim tonom</p>
+   <label class="sl">Crvena<input id="cr" type="range" min="-50" max="50" value="0"><output id="o-cr">0</output></label>
+   <label class="sl">Zelena<input id="cg" type="range" min="-50" max="50" value="0"><output id="o-cg">0</output></label>
+   <label class="sl">Plava<input id="cb" type="range" min="-50" max="50" value="0"><output id="o-cb">0</output></label>
    <div class="row"><button class="p" id="apply" disabled>Primeni</button><button id="rs">Resetuj klizače</button></div></div>
   <hr>
   <div class="grp"><h3>Šum i zrnce</h3><p>Uklanja šum sa noćnih i mutnih fotki, a čuva ivice.</p>
@@ -134,6 +139,19 @@ hr{border:0;border-top:1px solid var(--line);margin:0}
    <div class="row"><button data-a="sharp">Izoštri</button></div></div>
   <div class="grp"><h3>Veličina</h3><p>Duplo veća slika uz izoštravanje — za male i stare fotke.</p>
    <div class="row"><button data-a="up">Povećaj 2×</button></div></div>
+ </div>
+
+ <div class="pane" id="p-geo" hidden>
+  <div class="grp"><h3>Okretanje</h3>
+   <div class="row"><button data-a="rl">Ulevo 90°</button><button data-a="rr">Udesno 90°</button><button data-a="fh">Ogledalo</button><button data-a="fv">Naopako</button></div></div>
+  <hr>
+  <div class="grp"><h3>Ispravljanje nakrivljene fotke</h3><p>Pomeraj ugao dok horizont ili ivice ne budu paralelni sa mrežom. Prazni uglovi se sami odsecaju.</p>
+   <label class="sl">Ugao<input id="ang" type="range" min="-15" max="15" step="0.1" value="0"><output id="o-ang">0</output></label>
+   <div class="row"><button data-n="-0.5">−0,5°</button><button data-n="0.5">+0,5°</button><button class="p" id="angOk" disabled>Primeni</button><button id="angRs">Resetuj</button></div></div>
+  <hr>
+  <div class="grp"><h3>Isecanje</h3><p>Prevuci prstom preko slike da označiš deo koji ostaje.</p>
+   <label class="sl">Razmera<select id="ar"><option value="0">Slobodno</option><option value="o">Kao original</option><option value="1">1:1 kvadrat</option><option value="1.3333">4:3</option><option value="1.5">3:2</option><option value="1.7778">16:9</option><option value="0.75">3:4 uspravno</option><option value="0.5625">9:16 uspravno</option></select><span></span></label>
+   <div class="row"><button class="p" id="cropOk">Iseci</button><button id="cropRs">Obriši oznaku</button></div></div>
  </div>
 
  <div class="pane" id="p-fix" hidden>
@@ -151,7 +169,7 @@ const $=i=>document.getElementById(i);
 const cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true}),mk=$('mk'),mx=mk.getContext('2d',{willReadFrequently:true});
 const oc=document.createElement('canvas'),ox=oc.getContext('2d');
 const MAX=4000;
-let cur=null,shown=null,hist=[],name='slika',tab='rest',preview=false,marked=false,flat=0,dl=null,cands=[];
+let cur=null,shown=null,hist=[],name='slika',tab='rest',pvKind=null,marked=false,flat=0,dl=null,cands=[],crop=null,ratio=0;
 try{window.claude?.use?.('downloads')?.then(n=>{dl=n}).catch(()=>{})}catch(e){}
 
 const msg=t=>{$('st').textContent=t};
@@ -166,18 +184,18 @@ function show(id){
 function upd(){
  const has=!!cur;
  $('undo').disabled=!hist.length;['cmp','save','reset','crop2'].forEach(i=>$(i).disabled=!has);
- $('heal').disabled=!marked;$('apply').disabled=!preview;
+ $('heal').disabled=!marked;$('apply').disabled=pvKind!=='adj';$('angOk').disabled=pvKind!=='ang';
  flat=has?flatBottom(cur):0;
  $('note').hidden=!flat;if(flat)$('noteT').textContent='Na dnu slike je '+flat+' px praznog/sivog dela (oštećen kraj fajla).';
 }
-function clearMask(){mx.clearRect(0,0,mk.width,mk.height);marked=false}
+function clearMask(){mx.clearRect(0,0,mk.width,mk.height);marked=false;crop=null}
 function load(id,n){
  cur=id;hist=[];oc.width=id.width;oc.height=id.height;ox.putImageData(id,0,0);if(n)name=n;
  $('empty').hidden=true;$('wrap').hidden=false;show(id);clearMask();resetSl(false);upd();
 }
 function commit(id,t){hist.push(cur);if(hist.length>10)hist.shift();cur=id;show(id);clearMask();msg(t);upd()}
 async function run(t,fn){
- if(!cur)return;resetSl(false);busy(true,t+'…');await tick();
+ if(!cur)return;if(pvKind)applyAdj();busy(true,t+'…');await tick();
  try{const r=fn(cur);if(r)commit(r,t+' — gotovo.')}catch(e){msg('Nije uspelo: '+e.message)}
  busy(false);
 }
@@ -221,7 +239,7 @@ function adjust(id,v){
  const{width:w,height:h,data:d}=id,o=new Uint8ClampedArray(d.length),c=v.c*2.55,cf=259*(c+255)/(255*(259-c)),g=1/(1+v.sh/100*1.2),s=1+v.s/100,t=v.t*.5;
  const lut=new Float32Array(256);for(let i=0;i<256;i++){const x=255*Math.pow(i/255,g);lut[i]=cf*(x+v.b*1.5-128)+128}
  for(let p=0;p<d.length;p+=4){const r=lut[d[p]],gg=lut[d[p+1]],b=lut[d[p+2]],l=.299*r+.587*gg+.114*b;
-  o[p]=l+(r-l)*s+t;o[p+1]=l+(gg-l)*s;o[p+2]=l+(b-l)*s-t;o[p+3]=d[p+3]}
+  o[p]=l+(r-l)*s+t+v.cr*1.2;o[p+1]=l+(gg-l)*s+v.cg*1.2;o[p+2]=l+(b-l)*s-t+v.cb*1.2;o[p+3]=d[p+3]}
  return new ImageData(o,w,h);
 }
 function blurPass(a,b,w,h,r,hz){
@@ -296,7 +314,29 @@ function flatBottom(id){
   if(!ok)break;n++}
  return n>=Math.max(4,h*.01)&&n<h?n:0;
 }
-function crop(id,rows){const{width:w,height:h,data:d}=id,H=h-rows;return new ImageData(new Uint8ClampedArray(d.subarray(0,w*H*4)),w,H)}
+function cutBottom(id,rows){const{width:w,height:h,data:d}=id,H=h-rows;return new ImageData(new Uint8ClampedArray(d.subarray(0,w*H*4)),w,H)}
+
+/* ---------- oblik ---------- */
+let cc=null,ccId=null;
+function toCanvas(id){if(ccId===id)return cc;const c=document.createElement('canvas');c.width=id.width;c.height=id.height;c.getContext('2d').putImageData(id,0,0);cc=c;ccId=id;return c}
+function drawTo(w,h,fn){const o=document.createElement('canvas');o.width=w;o.height=h;const x=o.getContext('2d');x.imageSmoothingQuality='high';fn(x);return x.getImageData(0,0,w,h)}
+function rot90(id,cw){const W=id.width,H=id.height,s=toCanvas(id);return drawTo(H,W,x=>{x.translate(cw?H:0,cw?0:W);x.rotate((cw?1:-1)*Math.PI/2);x.drawImage(s,0,0)})}
+function flip(id,hz){const W=id.width,H=id.height,s=toCanvas(id);return drawTo(W,H,x=>{x.translate(hz?W:0,hz?0:H);x.scale(hz?-1:1,hz?1:-1);x.drawImage(s,0,0)})}
+function straighten(id,deg){
+ const a=Math.abs(deg)*Math.PI/180,W=id.width,H=id.height,c=Math.cos(a),s=Math.sin(a),k=Math.min(W/(W*c+H*s),H/(W*s+H*c)),w=Math.round(W*k),h=Math.round(H*k),src=toCanvas(id);
+ return drawTo(w,h,x=>{x.translate(w/2,h/2);x.rotate(deg*Math.PI/180);x.drawImage(src,-W/2,-H/2)});
+}
+function cropRect(id,r){const W=id.width,o=new Uint8ClampedArray(r.w*r.h*4);for(let y=0;y<r.h;y++){const s=((r.y+y)*W+r.x)*4;o.set(id.data.subarray(s,s+r.w*4),y*r.w*4)}return new ImageData(o,r.w,r.h)}
+function normCrop(){const{x0,y0,x1,y1}=crop,x=Math.max(0,Math.min(x0,x1)),y=Math.max(0,Math.min(y0,y1));
+ return{x:Math.round(x),y:Math.round(y),w:Math.round(Math.min(mk.width,Math.max(x0,x1))-x),h:Math.round(Math.min(mk.height,Math.max(y0,y1))-y)}}
+function drawCrop(){
+ mx.clearRect(0,0,mk.width,mk.height);if(!crop)return;const r=normCrop(),W=mk.width,H=mk.height;
+ mx.fillStyle='#000';mx.fillRect(0,0,W,r.y);mx.fillRect(0,r.y+r.h,W,H-r.y-r.h);mx.fillRect(0,r.y,r.x,r.h);mx.fillRect(r.x+r.w,r.y,W-r.x-r.w,r.h);
+ mx.strokeStyle='#fff';mx.lineWidth=Math.max(2,W/250);mx.strokeRect(r.x,r.y,r.w,r.h);mx.lineWidth/=2;mx.beginPath();
+ for(let i=1;i<3;i++){mx.moveTo(r.x+r.w*i/3,r.y);mx.lineTo(r.x+r.w*i/3,r.y+r.h);mx.moveTo(r.x,r.y+r.h*i/3);mx.lineTo(r.x+r.w,r.y+r.h*i/3)}mx.stroke();
+}
+function grid(){mx.clearRect(0,0,mk.width,mk.height);mx.strokeStyle='#fff';mx.lineWidth=Math.max(1,mk.width/600);mx.beginPath();
+ for(let i=1;i<8;i++){const x=mk.width*i/8,y=mk.height*i/8;mx.moveTo(x,0);mx.lineTo(x,mk.height);mx.moveTo(0,y);mx.lineTo(mk.width,y)}mx.stroke()}
 
 /* ---------- popravka fajla ---------- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -360,20 +400,30 @@ async function saveBlob(blob,fn){
  setTimeout(()=>URL.revokeObjectURL(a.href),5000);msg('Preuzimanje: '+fn);
 }
 $('save').onclick=()=>{
- if(!cur)return;if(preview)applyAdj();show(cur);const png=$('fmt').value==='png';
+ if(!cur)return;if(pvKind)applyAdj();show(cur);const png=$('fmt').value==='png';
  cv.toBlob(b=>b&&saveBlob(b,name+'-popravljeno.'+(png?'png':'jpg')),png?'image/png':'image/jpeg',.93);
 };
 
 /* ---------- klizači ---------- */
-const SL=['b','c','s','t','sh'];
+const SL=['b','c','s','t','sh','cr','cg','cb'];
 const vals=()=>Object.fromEntries(SL.map(k=>[k,+$(k).value]));
 let raf=0;
-function resetSl(draw){SL.forEach(k=>{$(k).value=0;$('o-'+k).textContent=0});if(preview&&draw!==false&&cur)show(cur);preview=false;$('apply').disabled=true}
-function applyAdj(){if(!preview||!cur)return;const r=adjust(cur,vals());preview=false;resetSl(false);commit(r,'Podešavanje primenjeno.')}
-SL.forEach(k=>$(k).addEventListener('input',()=>{$('o-'+k).textContent=$(k).value;if(!cur)return;
- preview=SL.some(x=>+$(x).value!==0);$('apply').disabled=!preview;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>show(preview?adjust(cur,vals()):cur))}));
+const pvImg=()=>pvKind==='adj'?adjust(cur,vals()):straighten(cur,+$('ang').value);
+function resetSl(draw){[...SL,'ang'].forEach(k=>{$(k).value=0;$('o-'+k).textContent='0'});const had=pvKind;pvKind=null;
+ if(had&&draw!==false&&cur){show(cur);clearMask()}$('apply').disabled=true;$('angOk').disabled=true}
+function applyAdj(){if(!pvKind||!cur)return;const k=pvKind,r=pvImg();resetSl(false);commit(r,k==='adj'?'Podešavanje primenjeno.':'Fotka ispravljena.')}
+function pvInput(kind){
+ if(!cur)return;const ks=kind==='adj'?SL:['ang'];
+ if(pvKind&&pvKind!==kind){const sv=ks.map(k=>$(k).value);applyAdj();ks.forEach((k,i)=>{$(k).value=sv[i]})}
+ pvKind=ks.some(x=>+$(x).value!==0)?kind:null;$('apply').disabled=pvKind!=='adj';$('angOk').disabled=pvKind!=='ang';
+ cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{if(pvKind){show(pvImg());if(pvKind==='ang')grid()}else{show(cur);clearMask()}});
+}
+SL.forEach(k=>$(k).addEventListener('input',()=>{$('o-'+k).textContent=$(k).value;pvInput('adj')}));
+const angTxt=()=>{$('o-ang').textContent=(+$('ang').value).toFixed(1).replace('.',',')+'°'};
+$('ang').addEventListener('input',()=>{angTxt();pvInput('ang')});
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const a=$('ang');a.value=Math.max(-15,Math.min(15,+a.value+ +b.dataset.n));angTxt();pvInput('ang')});
 ['sens','bs','nz','sp'].forEach(k=>$(k).addEventListener('input',()=>{$('o-'+k).textContent=$(k).value}));
-$('apply').onclick=applyAdj;$('rs').onclick=()=>resetSl(true);
+$('apply').onclick=applyAdj;$('angOk').onclick=applyAdj;$('rs').onclick=()=>resetSl(true);$('angRs').onclick=()=>resetSl(true);
 
 /* ---------- akcije ---------- */
 const A={
@@ -384,12 +434,16 @@ const A={
  auto:['Auto poboljšanje',id=>unsharp(adjust(levels(id,.005,false),{b:0,c:0,s:14,t:0,sh:0}),.45,1)],
  denoise:['Uklanjam šum',id=>denoise(id,+$('nz').value)],
  sharp:['Izoštravam',id=>unsharp(id,+$('sp').value*.4,1+(+$('sp').value>3))],
- up:['Povećavam 2×',up2]
+ up:['Povećavam 2×',up2],
+ rl:['Okrećem ulevo',id=>rot90(id,false)],
+ rr:['Okrećem udesno',id=>rot90(id,true)],
+ fh:['Ogledalo',id=>flip(id,true)],
+ fv:['Okrećem naopako',id=>flip(id,false)]
 };
 document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const[t,fn]=A[b.dataset.a];run(t,fn)});
 $('undo').onclick=()=>{if(!hist.length)return;resetSl(false);cur=hist.pop();show(cur);clearMask();msg('Poništeno.');upd()};
 $('reset').onclick=()=>{if(!cur)return;const id=ox.getImageData(0,0,oc.width,oc.height);commit(id,'Vraćeno na original (možeš poništiti).')};
-const doCrop=()=>{if(cur&&flat)commit(crop(cur,flat),'Odsečen prazan deo na dnu.');else msg('Nema praznog dela na dnu za odsecanje.')};
+const doCrop=()=>{if(cur&&flat)commit(cutBottom(cur,flat),'Odsečen prazan deo na dnu.');else msg('Nema praznog dela na dnu za odsecanje.')};
 $('crop').onclick=doCrop;$('crop2').onclick=doCrop;
 
 const cmpOn=()=>{if(cur)ctx.drawImage(oc,0,0,cv.width,cv.height)};
@@ -401,9 +455,24 @@ $('cmp').addEventListener('contextmenu',e=>e.preventDefault());
 let drawing=false,last=null;
 const pt=e=>{const r=mk.getBoundingClientRect(),s=mk.width/r.width;return{x:(e.clientX-r.left)*s,y:(e.clientY-r.top)*s,s}};
 function stroke(a,b){mx.strokeStyle='#ff2d55';mx.lineCap='round';mx.lineJoin='round';mx.lineWidth=+$('bs').value*b.s;mx.beginPath();mx.moveTo(a.x,a.y);mx.lineTo(b.x+.01,b.y);mx.stroke()}
-mk.addEventListener('pointerdown',e=>{if(tab!=='rest'||!cur)return;if(preview)applyAdj();drawing=true;mk.setPointerCapture(e.pointerId);last=pt(e);stroke(last,last)});
-mk.addEventListener('pointermove',e=>{if(!drawing)return;const p=pt(e);stroke(last,p);last=p});
-['pointerup','pointercancel'].forEach(t=>mk.addEventListener(t,()=>{if(drawing){drawing=false;marked=true;$('heal').disabled=false}}));
+function clampPt(p){return{x:Math.max(0,Math.min(mk.width,p.x)),y:Math.max(0,Math.min(mk.height,p.y))}}
+mk.addEventListener('pointerdown',e=>{
+ if(!cur||(tab!=='rest'&&tab!=='geo'))return;if(pvKind)applyAdj();mk.setPointerCapture(e.pointerId);
+ if(tab==='rest'){drawing='brush';last=pt(e);stroke(last,last)}
+ else{const p=clampPt(pt(e));drawing='crop';crop={x0:p.x,y0:p.y,x1:p.x,y1:p.y};drawCrop()}
+});
+mk.addEventListener('pointermove',e=>{
+ if(drawing==='brush'){const p=pt(e);stroke(last,p);last=p}
+ else if(drawing==='crop'){const p=clampPt(pt(e));let dx=p.x-crop.x0,dy=p.y-crop.y0;
+  const r=ratio==='o'?cur.width/cur.height:ratio;
+  if(r){dy=(dy<0?-1:1)*Math.abs(dx)/r;const yy=crop.y0+dy;if(yy<0||yy>mk.height){dy=(yy<0?0:mk.height)-crop.y0;dx=(dx<0?-1:1)*Math.abs(dy)*r}}
+  crop.x1=crop.x0+dx;crop.y1=crop.y0+dy;drawCrop()}
+});
+['pointerup','pointercancel'].forEach(t=>mk.addEventListener(t,()=>{if(drawing==='brush'){marked=true;$('heal').disabled=false}drawing=false}));
+$('ar').onchange=()=>{const v=$('ar').value;ratio=v==='o'?'o':+v;crop=null;drawCrop()};
+$('cropOk').onclick=()=>{if(!crop){msg('Prvo prevuci prstom preko slike da označiš deo koji ostaje.');return}
+ const r=normCrop();if(r.w<8||r.h<8){msg('Označeni deo je premali.');return}run('Isecam',id=>cropRect(id,r))};
+$('cropRs').onclick=()=>{crop=null;drawCrop()};
 $('clr').onclick=()=>{clearMask();$('heal').disabled=true};
 $('heal').onclick=()=>run('Popravljam ogrebotine',id=>{
  const a=mx.getImageData(0,0,mk.width,mk.height).data,m=new Uint8Array(id.width*id.height);let n=0;
@@ -412,9 +481,9 @@ $('heal').onclick=()=>run('Popravljam ogrebotine',id=>{
 });
 
 /* ---------- kartice i fajlovi ---------- */
-function switchTab(t){tab=t;document.body.dataset.tab=t;
+function switchTab(t){if(t!==tab&&cur){if(pvKind==='ang')applyAdj();clearMask()}tab=t;document.body.dataset.tab=t;
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
- ['rest','qual','fix'].forEach(k=>$('p-'+k).hidden=k!==t)}
+ ['rest','qual','geo','fix'].forEach(k=>$('p-'+k).hidden=k!==t)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.t));
 switchTab('rest');
 $('file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
